@@ -1,0 +1,593 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SAM2对象跟踪</title>
+<style>
+:root{color-scheme:dark;font:15px/1.6 system-ui,'Microsoft YaHei',sans-serif;background:#10151d;color:#e8edf5}*{box-sizing:border-box}body{margin:0}header{padding:22px 30px;border-bottom:1px solid #303a49;display:flex;align-items:center;gap:20px}h1{font-size:22px;margin:0}a{color:#74d9bc}main{display:grid;grid-template-columns:310px 1fr;gap:22px;padding:24px;max-width:1600px;margin:auto}aside,.stage{background:#19222e;border:1px solid #303a49;border-radius:12px;padding:20px}h2{font-size:16px;margin:0 0 12px}label{display:block;margin:10px 0}input,select,button{font:inherit;border:1px solid #46536a;border-radius:6px;background:#222f40;color:inherit;padding:7px 10px}input[type=number]{width:95px}button{cursor:pointer}button:hover{border-color:#64d9b1}button.primary{background:#24745d;width:100%;margin:8px 0}button:disabled{opacity:.45;cursor:wait}small,.muted{color:#a6b5c9}hr{border:0;border-top:1px solid #364153;margin:18px 0}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.stage{min-width:0}canvas{max-width:100%;height:auto;display:block;cursor:crosshair;touch-action:none;background:#0d1117}#view{overflow:auto;min-height:260px;display:grid;place-items:center}#status{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px 0;min-height:65px}#results a{display:inline-block;margin:8px 15px 8px 0}progress{width:100%}#meta{margin:10px 0;color:#a6b5c9}#video{max-width:100%;max-height:65vh}input[type=file]{width:100%;font-size:12px}.tag{color:#81e5c2;font-size:13px}#frame{width:100%}@media(max-width:850px){main{grid-template-columns:1fr}header{flex-wrap:wrap;padding:16px}main{padding:12px}}
+</style>
+<style id="light-theme">
+/* 此样式应在工作台原有样式之后加载。 */
+:root {
+  color-scheme: light;
+  --page-bg: #f3f5f8;
+  --panel-bg: #ffffff;
+  --text: #202b3a;
+  --muted: #536174;
+  --border: #d6dde7;
+  --control-border: #9daabc;
+  --primary: #185fc1;
+  --primary-hover: #124b9b;
+  --focus: #2563eb;
+  --status-text: #34465d;
+  --error-text: #a1252b;
+  background: var(--page-bg);
+  color: var(--text);
+  font: 14px/1.55 system-ui, "Microsoft YaHei", sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--page-bg);
+  color: var(--text);
+}
+
+/* 保留页面已有的显隐控制，避免布局样式覆盖 hidden 属性。 */
+[hidden] {
+  display: none !important;
+}
+
+header {
+  flex: 0 0 auto;
+  gap: 10px 20px;
+  padding: 15px 24px;
+  background: var(--panel-bg);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+h1 {
+  color: #172438;
+  font-size: 21px;
+  line-height: 1.4;
+}
+
+h2 {
+  margin: 0 0 12px;
+  color: #172438;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+a {
+  color: #1559ae;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: #0d407f;
+  text-decoration: underline;
+}
+
+main {
+  width: 100%;
+  max-width: 1840px;
+  gap: 16px;
+  padding: 18px;
+  grid-template-columns: 350px minmax(0, 1fr);
+}
+
+aside,
+.stage {
+  min-width: 0;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 18px;
+}
+
+aside {
+  scrollbar-gutter: stable;
+  scrollbar-color: #aebaca #f3f5f8;
+}
+
+aside label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+  color: var(--text);
+}
+
+input,
+select,
+button {
+  max-width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--control-border);
+  border-radius: 5px;
+  padding: 7px 10px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.4;
+}
+
+input[type="number"] {
+  width: 96px;
+}
+
+select {
+  min-width: 110px;
+}
+
+input[type="file"] {
+  width: 100%;
+  padding: 7px;
+  font-size: 13px;
+  background: #f8fafc;
+}
+
+input[type="file"]::file-selector-button {
+  margin-right: 9px;
+  border: 1px solid #bac6d6;
+  border-radius: 4px;
+  padding: 5px 9px;
+  background: #ffffff;
+  color: #24364f;
+  font: inherit;
+  cursor: pointer;
+}
+
+button {
+  background: #f7f9fc;
+  color: #26364d;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #eef3fa;
+  border-color: #6c8cb8;
+}
+
+button.primary {
+  width: 100%;
+  margin: 8px 0 10px;
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+button:disabled,
+input:disabled,
+select:disabled {
+  opacity: 1;
+  color: #687486;
+  background: #edf0f5;
+  border-color: #cbd3df;
+  cursor: wait;
+}
+
+button.primary:disabled {
+  background: #dce7f7;
+  border-color: #c2d3ed;
+  color: #4d6382;
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible,
+a:focus-visible,
+video:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+select:focus-visible {
+  border-color: var(--focus);
+}
+
+small,
+.muted {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+aside small {
+  display: block;
+}
+
+aside p {
+  margin: 10px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* 兼容原页面的黄色内联提示，保留完整的限制与风险说明。 */
+aside p[style*="#ffe17a" i],
+aside p[style*="rgb(255, 225, 122)" i],
+#limit-note {
+  padding: 9px 11px;
+  border-left: 3px solid #9fb4d1;
+  border-radius: 3px;
+  background: #f2f5f9;
+  color: #3d4e64 !important;
+}
+
+hr {
+  margin: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.tag {
+  color: #31577e;
+  font-size: 13px;
+}
+
+#object-note {
+  padding: 8px 10px;
+  border: 1px solid #d6e2f1;
+  border-radius: 5px;
+  background: #f2f7fd;
+  color: #31577e;
+}
+
+.row {
+  gap: 8px;
+}
+
+aside .row button {
+  flex: 1 1 120px;
+}
+
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#meta {
+  flex: 0 0 auto;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#view {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 240px;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #edf1f6;
+}
+
+#empty {
+  padding: 20px;
+  color: #526279;
+  text-align: center;
+}
+
+canvas {
+  max-width: 100%;
+  height: auto;
+  background: #ffffff;
+}
+
+.stage > .row {
+  flex: 0 0 auto;
+}
+
+.stage > .row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+#frameText {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#frame {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+#status {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dbe3ed;
+  border-radius: 5px;
+  background: #f6f8fb;
+  color: var(--status-text) !important;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 支持现有 JS 内联颜色，同时为语义状态接口保留入口。 */
+#status[data-state="error"],
+#status[style*="#ffadab" i],
+#status[style*="rgb(255, 173, 171)" i] {
+  border-color: #e8c2c5;
+  background: #fff4f4;
+  color: var(--error-text) !important;
+}
+
+#reconnect {
+  align-self: flex-start;
+}
+
+progress {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 12px;
+  accent-color: var(--primary);
+}
+
+#results {
+  flex: 0 0 auto;
+  overflow-wrap: anywhere;
+}
+
+#results a,
+#results button {
+  margin: 4px 10px 4px 0;
+}
+
+#results p {
+  margin: 8px 0 0;
+}
+
+#video {
+  flex: 0 0 auto;
+  align-self: center;
+  max-width: 100%;
+  max-height: 45vh;
+  border-radius: 5px;
+  background: #172438;
+}
+
+/* 桌面上只滚动各自面板，阅读说明不会把工作画面带走。 */
+@media (min-width: 851px) {
+  body {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  main {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  aside,
+  .stage {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  #view {
+    min-height: 180px;
+  }
+
+  canvas {
+    max-height: calc(100vh - 310px);
+    max-height: calc(100dvh - 310px);
+    object-fit: contain;
+  }
+}
+
+/* 窄屏恢复文档滚动，不挤压表单，也不裁掉说明和结果。 */
+@media (max-width: 850px) {
+  header {
+    padding: 14px 16px;
+  }
+
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+  }
+
+  aside,
+  .stage {
+    padding: 16px;
+  }
+
+  #view {
+    flex: 0 0 auto;
+    min-height: 240px;
+  }
+}
+
+@media (max-width: 380px) {
+  aside label {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  aside label input,
+  aside label select {
+    width: 100%;
+  }
+}
+
+</style>
+<header><h1>SAM2对象跟踪</h1><span class="tag">Hiera Large · CUDA</span><a href="http://localhost:7262" target="_blank">打开 Meta 官方视频演示 ↗</a></header>
+<main><aside>
+<h2>1　选择图片或视频</h2>
+<input id="file" type="file" accept="image/*,video/*">
+<p id="limit-note" style="color:#ffe17a">上限：8 GiB / 20 分钟。先上传完整文件，再按时段处理。</p>
+<label>视频起始秒数 <input id="start" type="number" min="0" value="0" step="0.1"></label>
+<label>处理时长（秒） <input id="seconds" type="number" min="0.1" max="1200" value="10" step="0.1"></label>
+
+<label>处理帧率 <select id="processing-fps"><option value="5" selected>5 FPS（默认）</option><option value="10">10 FPS</option><option value="15">15 FPS</option><option value="0">原帧率</option></select></label>
+
+<label>视频最长边 <select id="maxside"><option>720</option><option selected>1280</option><option>1920</option><option>4096</option></select></label>
+<button class="primary" id="load">载入所选文件</button>
+<small id="file-note">默认前 10 秒、5 FPS；图片按原尺寸处理。</small>
+<hr><h2>2　提示与修正</h2>
+<label><span id="object-title">目标编号</span> <input id="object" type="number" value="1" min="1" max="255"></label>
+<button id="add-object">＋ 新增目标</button>
+<p id="object-note" class="tag">当前目标编号：#1，尚未添加提示。</p>
+<label>提示方式 <select id="mode"><option value="positive">正点：选择目标</option><option value="negative">负点：排除区域</option><option value="box">框选：拖动矩形</option></select></label>
+<small>每个物体一个编号。新增后点击或框选；右键加负点，换帧可修正。</small>
+<div class="row"><button id="undo">撤销本帧最后一点</button><button id="clear-frame" title="清除当前帧所有目标的正点、负点和框选，保留其他帧的提示">清除本帧提示</button></div>
+<hr><h2>3　生成与保存</h2>
+<button class="primary" id="export">生成结果</button>
+<small>逐目标 PNG 蒙版、参数与叠加视频（无音轨）。</small>
+<hr><details><summary>使用说明</summary><p>同一物体沿用同一编号；只新增编号不会自动识别。修正提示后，重新生成整段结果。</p><p>低帧率更快，但可能漏掉快速运动。长视频建议先试短片段；超过 20 分钟可分段处理。</p><p>蒙版白色 255 为目标，黑色 0 为背景。点击“另存为”选择本机保存位置。</p><small id="session-note">载入新文件会替换当前会话，已生成结果保留。</small></details>
+<details><summary>高级操作</summary><p><button id="reset">重置整段提示…</button></p><small>清除所有帧、所有目标的提示；执行前需要确认。</small></details>
+</aside><section class="stage">
+<div id="meta">载入图片或视频后，在画面上选择目标。</div>
+<div id="view"><canvas id="canvas" hidden></canvas><span id="empty" class="muted">图片点选 · 矩形框选 · 视频跨帧追踪</span></div>
+<div class="row"><label>帧号 <input id="frameNumber" type="number" min="0" value="0"></label><span id="frameText"></span></div><input id="frame" type="range" min="0" max="0" value="0">
+<details open><summary>我的任务</summary><button id="refresh-tasks" data-task-control="true">刷新任务列表</button><small id="task-note" role="status">仅显示本人的追踪任务；刷新可恢复历史下载。</small><div id="my-tasks"></div><div id="my-operations" hidden></div></details>
+<div id="status" role="status">正在连接 CUDA 服务…</div><button id="reconnect" hidden>重试连接 / 恢复本人任务</button><progress id="progress" value="0" max="1" hidden></progress><div id="results"></div><video id="video" controls hidden></video>
+</section></main>
+<script>
+const $=id=>document.getElementById(id);let session=null,frame=0,busy=false,img=new Image(),base=new Image(),prompts={},reservedObjects=new Set([1]),drag=null,lastJob=null;
+const shared=window.sam2Shared===true,objectMax=shared?8:255;
+const canvas=$('canvas'),ctx=canvas.getContext('2d');
+if(shared){$('object').max=8;$('object-title').textContent='目标编号（最多 8 个）';}
+function status(t,error=false){$('status').dataset.state=error?'error':'normal';$('status').textContent=t;$('status').style.color=error?'#ffadab':'#c1d4e4'}
+function setBusy(v){busy=v;document.querySelectorAll('button,input,select').forEach(e=>{e.disabled=e.dataset.taskControl==='true'?false:v})}
+async function readResponse(r){if(!r.ok){let text=await r.text();try{text=JSON.parse(text).error||text}catch{}if(shared){if(r.status===401||r.status===403)throw new Error('设备登录已失效或权限已撤销，请重新登录或联系维护者。');if(r.status===503)throw new Error('GPU 服务暂未就绪或已离线，请稍后点击重试连接。');if(r.status===404||r.status===410)throw new Error('当前会话已过期或结果不可用，请重新载入文件；可点击恢复查询已完成任务。');}throw new Error(text)}return r.json()}
+async function api(path,data,form=false){const opt=data===undefined?{}:{method:'POST',body:form?data:JSON.stringify(data),headers:form?{}:{'Content-Type':'application/json'}};if(shared)opt.redirect='error';const r=await fetch('/local/'+path,opt);if(shared&&(r.status===202||r.status===504)){const value=await r.json();if(value.operation)return finishOperation(value);throw new Error(value.error||'入口暂未返回操作结果，请刷新本人任务查看进度。')}return readResponse(r)}
+async function finishOperation(value){if(!/^[0-9a-f]{32}$/.test(value.operation||''))throw new Error('入口返回的操作编号无效，请重试。');for(;;){const operation=await readResponse(await fetch('/shared/operations/'+value.operation,{redirect:'error'}));rememberOperation({...operation,id:value.operation});if(operation.state==='cancelled')throw new Error('排队操作已取消。');if(operation.state==='done')return operation.response_json;if(operation.state==='error')throw new Error(operation.error||'GPU 操作未完成，请重试。');status(operation.state==='queued'?`GPU 操作排队中${operation.position?'，队列位置 '+operation.position:''}，请等待…`:'GPU 正在处理当前操作，请等待…');await new Promise(resolve=>setTimeout(resolve,900));}}
+// 列表只在用户刷新时查询；追踪进度复用现有轮询，避免反复创建网关操作。
+const myTasks=new Map(),myOperations=new Map();let refreshingTasks=false;
+const taskStates={queued:'排队中',running:'追踪中',cancelling:'正在取消（等待当前帧结束）',cancelled:'已取消',done:'已完成',error:'失败',failed:'失败'};
+function taskControl(text,fn){const b=document.createElement('button');b.textContent=text;b.dataset.taskControl='true';b.disabled=false;b.onclick=fn;return b}
+function taskNote(text){$('task-note').textContent=text}
+function rememberTask(j){if(!j.job)return;myTasks.set(j.job,{...myTasks.get(j.job),...j});renderTasks()}
+function rememberOperation(o){if(!o.id)return;myOperations.set(o.id,{...myOperations.get(o.id),...o});renderOperations()}
+function renderTasks(){
+ const rows=[];for(const j of myTasks.values()){
+  const row=document.createElement('p'),label=document.createElement('span');
+  label.textContent=`${j.job} · ${taskStates[j.status]||j.status}${j.total?' · '+(j.done||0)+'/'+j.total+' 帧':''}${j.status==='queued'&&j.position?' · 位置 '+j.position:''} `;row.append(label);
+  if(['queued','running'].includes(j.status))row.append(taskControl('取消追踪',()=>cancelTask(j.job)));
+  if(j.status==='done')for(const [name,url] of [['下载蒙版 ZIP',j.download],['下载叠加视频',j.video]])if(url){const a=document.createElement('a');a.textContent=name+' ';a.href=url;a.target='_blank';row.append(a)}
+  rows.push(row);
+ }if(!rows.length){const empty=document.createElement('p');empty.textContent='暂无本人追踪任务。';rows.push(empty)}$('my-tasks').replaceChildren(...rows);
+}
+function renderOperations(){
+ if(!shared)return;$('my-operations').hidden=false;const rows=[];
+ for(const o of myOperations.values()){
+  const row=document.createElement('p'),label=document.createElement('span');label.textContent=`入口操作 ${o.path||o.id} · ${o.state==='running'?'处理中':taskStates[o.state]||o.state}${o.state==='queued'&&o.position?' · 位置 '+o.position:''} `;row.append(label);
+  if(o.state==='queued'&&o.cancellable!==false)row.append(taskControl('取消排队',()=>cancelOperation(o.id)));rows.push(row);
+ }$('my-operations').replaceChildren(...rows);
+}
+async function refreshTasks(){
+ if(refreshingTasks)return;refreshingTasks=true;taskNote('正在刷新本人任务…');
+ try{
+  // 共享入口队列查询不经过 GPU；即使 GPU 忙，仍可先取消尚未执行的操作。
+  if(shared){const q=await readResponse(await fetch('/shared/queue',{redirect:'error'}));myOperations.clear();for(const o of q.operations||[])myOperations.set(o.id,o);renderOperations()}
+  const data=await api('tasks');for(const j of data.tasks||[])myTasks.set(j.job,{...myTasks.get(j.job),...j});renderTasks();taskNote('已刷新本人任务；追踪中可随时取消。');
+ }catch(e){taskNote(e.message)}finally{refreshingTasks=false}
+}
+async function cancelTask(job){
+ const j=myTasks.get(job);if(!j||!['queued','running'].includes(j.status))return;
+ rememberTask({job,status:'cancelling'});taskNote('正在请求取消追踪…');
+ try{const reply=await api('cancel',{job});rememberTask({...reply,job});taskNote(reply.status==='cancelled'?'追踪任务已取消。':reply.status==='cancelling'?'取消请求已提交，等待当前帧结束。':'任务状态：'+(taskStates[reply.status]||reply.status))}
+ catch(e){rememberTask(j);taskNote(e.message)}
+}
+async function cancelOperation(id){
+ const o=myOperations.get(id);if(!o||o.state!=='queued')return;
+ try{const r=await fetch('/shared/cancel',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:id})});if(r.status===409){rememberOperation({id,state:'running',cancellable:false});taskNote('该操作已开始执行，请使用追踪取消，或等待当前操作结束。');return}const result=await readResponse(r);rememberOperation({...result,id});taskNote('排队操作已取消。')}
+ catch(e){taskNote(e.message)}
+}
+$('refresh-tasks').dataset.taskControl='true';$('refresh-tasks').onclick=refreshTasks;
+async function action(fn){if(busy)return;setBusy(true);try{await fn()}catch(e){status(e.message,true)}finally{setBusy(false)}}
+function readLoadOptions(){
+ const rawStart=$('start').value.trim(),rawSeconds=$('seconds').value.trim();
+ const start=Number(rawStart),seconds=Number(rawSeconds),max_side=Number($('maxside').value),rawFps=$('processing-fps').value,processing_fps=Number(rawFps);
+ if(!rawStart||!Number.isFinite(start)||start<0)throw new Error('请填写大于或等于 0 的起始秒数。');
+ if(!rawSeconds)throw new Error('请填写处理时长；单次最多 1200 秒（20 分钟）。');
+ if(!Number.isFinite(seconds)||seconds<=0)throw new Error('处理时长必须大于 0 秒，最多 1200 秒（20 分钟）。');
+ if(seconds>1200)throw new Error(`处理时长为 ${seconds} 秒，超过单次上限 1200 秒（20 分钟）。请缩短时长或分段处理。`);
+ if(!Number.isInteger(max_side)||max_side<256||max_side>4096)throw new Error('视频最长边须为 256–4096 像素。');
+ if(!rawFps||![0,5,10,15].includes(processing_fps))throw new Error('请选择有效的处理帧率：5、10、15 FPS 或原帧率。');
+ return {start,seconds,max_side,processing_fps};
+}
+function objectId(){const n=Number($('object').value);if(!Number.isInteger(n)||n<1||n>objectMax)throw new Error(`目标编号须为 1–${objectMax} 的整数。`);return n}
+function key(){return frame+':'+objectId()}
+function current(){return prompts[key()]||(prompts[key()]={points:[],labels:[],box:null})}
+function updateObjectNote(){const id=objectId(),ids=[...new Set(Object.entries(prompts).filter(([,p])=>p.points.length||p.box).map(([k])=>Number(k.split(':')[1])))].sort((a,b)=>a-b);$('object-note').textContent=`当前目标编号：#${id}。已提示目标：${ids.length?ids.map(n=>'#'+n).join('、'):'无'}。`}
+$('add-object').onclick=()=>action(async()=>{if(!session)throw new Error('请先载入文件');reservedObjects.add(objectId());let id=1;while(reservedObjects.has(id)&&id<=objectMax)id++;if(id>objectMax)throw new Error(`已无可用目标编号（最多 ${objectMax} 个）。`);reservedObjects.add(id);$('object').value=id;$('mode').value='positive';updateObjectNote();draw();status(`目标 #${id}：请点击或框选。`)});
+function draw(){if(!session||!img.complete||!img.naturalWidth)return;ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);const p=current(),r=Math.max(3,canvas.width/180);p.points.forEach((pt,i)=>{ctx.beginPath();ctx.arc(pt[0],pt[1],r,0,2*Math.PI);ctx.fillStyle=p.labels[i]?'#20ed9f':'#ff536c';ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=r/4;ctx.stroke()});const b=drag?[drag[0],drag[1],drag[2],drag[3]]:p.box;if(b){ctx.strokeStyle='#ffe17a';ctx.lineWidth=Math.max(2,canvas.width/450);ctx.strokeRect(b[0],b[1],b[2]-b[0],b[3]-b[1])}}
+function imageFrom(url){return new Promise((res,rej)=>{img.onload=()=>{draw();res()};img.onerror=()=>rej(new Error('画面载入失败'));img.src=url})}
+async function showFrame(n){frame=Math.max(0,Math.min(session.frames-1,+n));$('frame').value=frame;$('frameNumber').value=frame;$('frameText').textContent=`/ ${session.frames-1}　约 ${(session.start_sec+frame/session.fps).toFixed(2)} 秒`;await imageFrom(`/local/preview/${session.session}/${frame}?t=${Date.now()}`)}
+async function useSession(s){session=s;frame=0;prompts={};reservedObjects=new Set();for(const p of s.prompts||[]){prompts[p.frame+':'+p.object]={points:p.points,labels:p.labels,box:p.box};reservedObjects.add(Number(p.object))}$('object').value=reservedObjects.size?Math.min(...reservedObjects):1;reservedObjects.add(objectId());updateObjectNote();history.replaceState(null,'','?session='+s.session);$('results').replaceChildren();$('video').hidden=true;canvas.width=s.width;canvas.height=s.height;canvas.hidden=false;$('empty').hidden=true;$('frame').max=s.frames-1;$('frameNumber').max=s.frames-1;const videoInfo=s.kind==='video'?` · 原视频 ${(s.source_fps??s.fps).toFixed(2)} FPS → 实际处理 ${s.fps.toFixed(2)} FPS${s.estimated_frame_ram_mb==null?'':` · 估算帧缓存 ${s.estimated_frame_ram_mb.toFixed(1)} MB`}`:'';$('meta').textContent=`${s.name} · ${s.width} × ${s.height} · ${s.frames} 帧${videoInfo}`;$('frame').hidden=s.kind==='image';await showFrame(0);status('已载入，请点击或框选目标。')}
+$('load').onclick=()=>action(async()=>{const file=window.sam2DesktopFile||$('file').files[0];if(!file)throw new Error('请先选择文件');if((file.size||0)>8*1024**3)throw new Error('源文件超过单个文件 8 GiB 上限。上传的是整个源文件，再裁剪时段和降低帧率；请先在本地裁剪或压缩后重试。');const options=readLoadOptions();status('正在上传整个源文件，随后解码并载入模型会话…');if(typeof window.sam2DesktopUpload==='function'){await useSession(await finishOperation(await window.sam2DesktopUpload(options)));return}const f=new FormData();f.append('file',file);f.append('source_size',file.size);for(const [key,value] of Object.entries(options))f.append(key,value);await useSession(await api('load',f,true))});
+async function predict(){const p=current();if(!p.points.length&&!p.box)return;status('正在生成蒙版…');const r=await api('prompt',{session:session.session,frame,object:objectId(),...p});reservedObjects.add(objectId());updateObjectNote();await imageFrom(r.preview);status('本帧蒙版已更新。目标像素数：'+Object.entries(r.areas).map(([k,v])=>`${k}: ${v}`).join('；')+(session.kind==='video'?'。修改提示后请重新追踪，更新整段视频结果。':''))}
+function pos(e){const r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(canvas.width-1,(e.clientX-r.left)*canvas.width/r.width)),Math.max(0,Math.min(canvas.height-1,(e.clientY-r.top)*canvas.height/r.height))]}
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>{if(busy||!session)return;const [x,y]=pos(e);if($('mode').value==='box'&&e.button===0){drag=[x,y,x,y];canvas.setPointerCapture(e.pointerId)}else action(async()=>{current().points.push([x,y]);current().labels.push(e.button===2||$('mode').value==='negative'?0:1);await predict()})};
+canvas.onpointermove=e=>{if(drag){const p=pos(e);drag[2]=p[0];drag[3]=p[1];draw()}};
+canvas.onpointerup=e=>{if(!drag)return;const b=drag;drag=null;const box=[Math.min(b[0],b[2]),Math.min(b[1],b[3]),Math.max(b[0],b[2]),Math.max(b[1],b[3])];if(box[2]-box[0]<2||box[3]-box[1]<2)return;action(async()=>{current().box=box;await predict()})};
+$('frame').onchange=()=>action(()=>showFrame($('frame').value));$('frameNumber').onchange=()=>action(()=>showFrame($('frameNumber').value));$('object').onchange=()=>{try{reservedObjects.add(objectId());updateObjectNote();draw()}catch(e){status(e.message,true)}};
+$('undo').onclick=()=>action(async()=>{if(!session)return;current().points.pop();current().labels.pop();if(!current().points.length&&!current().box){await api('clear_prompt',{session:session.session,frame,object:objectId()});updateObjectNote();await showFrame(frame);status('本帧该目标的提示已从模型状态中清除。')}else await predict()});
+$('clear-frame').onclick=()=>action(async()=>{
+ if(!session)return;
+ const entries=Object.entries(prompts).filter(([k,p])=>Number(k.split(':')[0])===frame&&(p.points.length||p.box));
+ if(!entries.length){status('本帧没有手动提示；画面上的蒙版可能由其他帧的提示传播而来。');return}
+ let cleared=0;
+ try{
+  for(const [k] of entries){
+   status(`正在清除本帧提示：${cleared}/${entries.length} 个目标…`);
+   await api('clear_prompt',{session:session.session,frame,object:Number(k.split(':')[1])});
+   delete prompts[k];cleared++;
+  }
+ }catch(e){updateObjectNote();draw();throw new Error(`已清除 ${cleared}/${entries.length} 个目标的本帧提示，其余提示保留，可重试。${e.message}`)}
+ updateObjectNote();await showFrame(frame);
+ status(`本帧 ${cleared} 个目标的提示已清除，其他帧的提示保留。可重新点选或框选，再生成结果。`);
+});
+$('reset').onclick=()=>action(async()=>{if(!session)return;if(!window.confirm('将清除当前文件所有帧、所有目标的提示，无法撤销。已导出文件保留。确定重置整段提示？'))return;await api('reset',{session:session.session});prompts={};reservedObjects=new Set([1]);$('object').value=1;updateObjectNote();await showFrame(frame);status('所有目标及提示已清除。')});
+function link(text,url){const a=document.createElement('a');a.textContent=text;a.href=url;a.target='_blank';if(shared&&text==='查看首帧叠加图')a.onclick=e=>{e.preventDefault();return action(async()=>{await imageFrom(url);status('已在画面中显示导出结果的首帧叠加图。')})};$('results').append(a)}
+async function saveResult(url,filename){
+ if(typeof window.sam2DesktopSave==='function'){status('请选择本机保存位置…');const result=await window.sam2DesktopSave(url);if(!result.cancelled)status(`已保存到本机：${result.path}`);else status('已取消保存。');return}
+ if(typeof window.showSaveFilePicker!=='function'){status('此浏览器不支持选择本地保存位置。请右键对应下载链接，选择“链接另存为…”；也可在浏览器下载设置中开启“每次下载前询问保存位置”。');return}
+ let handle;try{handle=await window.showSaveFilePicker({suggestedName:filename,types:[{description:filename.endsWith('.mp4')?'叠加视频':'蒙版与参数 ZIP',accept:filename.endsWith('.mp4')?{'video/mp4':['.mp4']}:{'application/zip':['.zip']}}]})}catch(e){if(e.name==='AbortError')return;throw e}
+ let writable,reader;try{writable=await handle.createWritable();status('正在写入所选本地文件，请保持网页打开…');const response=await fetch(url);if(!response.ok)throw new Error(`下载失败：HTTP ${response.status}`);if(!response.body)throw new Error('浏览器无法流式读取下载，请使用对应链接另存为。');reader=response.body.getReader();for(;;){const {done,value}=await reader.read();if(done)break;await writable.write(value)}await writable.close();writable=null;status(`已保存到你选择的本地位置：${filename}`)}catch(e){try{await reader?.cancel()}catch{}try{await writable?.abort()}catch{}throw e}finally{reader?.releaseLock()}
+}
+function saveButton(text,url){const b=document.createElement('button');b.textContent=text;b.onclick=()=>action(()=>saveResult(url,decodeURIComponent(url.split('/').pop().split('?')[0])));$('results').append(b)}
+async function watchJob(job){lastJob=job;$('progress').hidden=false;try{for(;;){const j=await api('job/'+job);rememberTask({...j,job});$('progress').max=j.total||1;$('progress').value=j.done||0;status(j.status==='queued'?`追踪任务排队中${j.position?'，队列位置 '+j.position:''}，请等待…`:`正在追踪 / 导出：${j.done||0}/${j.total||0} 帧…`);if(j.status==='cancelled'){status('追踪任务已取消。已完成的下载记录保留。');return}if(j.status==='cancelling')status('正在取消追踪，等待当前帧结束…');if(j.status==='error'||j.status==='failed')throw new Error(j.error||'追踪任务未完成，请重新导出。');if(j.status==='done'){showResults(j);return}await new Promise(r=>setTimeout(r,900))}}finally{$('progress').hidden=true}}
+function showResults(j){$('results').replaceChildren();saveButton('蒙版 ZIP 另存为…',j.download);link('下载 PNG 蒙版与参数 ZIP',j.download);link('查看首帧叠加图',j.preview);if(j.video){saveButton('视频另存为…',j.video);link('下载 / 播放叠加视频',j.video);$('video').src=j.video;$('video').hidden=false}const note=document.createElement('p');note.className='muted';note.textContent=(typeof window.sam2DesktopSave==='function'||typeof window.showSaveFilePicker==='function')?'另存为：选择本机保存位置。':'此浏览器不支持选择保存位置：请右键下载链接选择“链接另存为…”，或在浏览器下载设置中开启每次询问保存位置。';$('results').append(note);status(`已完成，共 ${j.result.frames} 帧，耗时 ${j.result.elapsed_sec} 秒。`+(shared?'':`\nGPU 电脑保存位置：${j.path}`))}
+$('export').onclick=()=>action(async()=>{if(!session)throw new Error('请先载入文件');$('results').replaceChildren();$('video').hidden=true;const r=await api('export',{session:session.session});await watchJob(r.job)});
+async function connectWorkbench(){
+ $('reconnect').hidden=!shared;let connectionError=null;
+ try{const h=await api('health');if(shared&&h.worker_ready===false)throw new Error('GPU 服务暂未就绪或已离线，请稍后点击重试连接。');status(`已连接 · SAM 2.1 Large · ${h.gpu}`)}catch(e){connectionError=e;status(e.message,true);if(!shared)return}
+ if(shared){const mine=await readResponse(await fetch('/shared/me',{redirect:'error'}));let sessionError=null;if(mine.session&&!connectionError){try{await useSession(await api('session/'+encodeURIComponent(mine.session.session)))}catch(e){sessionError=e;session=null;status('本人文件会话已过期或暂时无法载入，请重新载入文件。'+e.message,true)}}if(mine.job){await watchJob(mine.job)}else if(sessionError)status(sessionError.message,true);else if(connectionError)status(connectionError.message,true);return}
+ const sid=new URLSearchParams(location.search).get('session');if(sid)await useSession(await api('session/'+encodeURIComponent(sid)));
+}
+$('reconnect').onclick=()=>action(connectWorkbench);
+(async()=>{await action(connectWorkbench)})();
+</script></html>
